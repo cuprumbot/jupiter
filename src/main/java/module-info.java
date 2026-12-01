@@ -9,8 +9,12 @@ module jupiter {
   requires javafx.fxml;
   requires javafx.graphics;
 
+  requires org.apache.commons.io;
+  requires org.apache.commons.cli;
   requires reactfx;
-  requires richtextfx;
+  requires org.fxmisc.flowless;
+  requires org.fxmisc.richtext;
+  requires wellbehavedfx;
   requires com.jfoenix;
   requires java.cup.runtime;
 

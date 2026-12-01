@@ -1,10 +1,12 @@
 // project plugins
 plugins {
   id 'java'
+  id 'application'
   id 'jacoco'
-  id 'com.diffplug.gradle.spotless' version '3.25.0'
-  id 'org.openjfx.javafxplugin' version '0.0.8'
-  id 'org.beryx.jlink' version '2.16.1'
+  id 'com.diffplug.spotless' version '8.12.0'
+  id 'org.openjfx.javafxplugin' version '0.1.0'
+  id 'org.beryx.jlink' version '4.2.0'
+  id 'org.gradlex.extra-java-module-info' version '1.14.2'
 }
 
 // Jupiter version
@@ -15,43 +17,87 @@ repositories {
   mavenCentral()
 }
 
+// Java 17 toolchain
+java {
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(17)
+  }
+}
+
+tasks.withType(JavaCompile).configureEach {
+  options.encoding = 'UTF-8'
+}
+
 // compile and test dependencies
 dependencies {
-  compile 'commons-io:commons-io:2.6'
-  compile 'com.jfoenix:jfoenix:9.0.8'
-  compile 'commons-cli:commons-cli:1.4'
-  compile files('lib/java-cup-11b-runtime.jar')
-  compile 'org.fxmisc.richtext:richtextfx:0.10.2'
-  testCompile 'org.junit.jupiter:junit-jupiter-api:5.4.2'
-  testRuntime 'org.junit.jupiter:junit-jupiter-engine:5.4.2'
+  implementation 'commons-io:commons-io:2.18.0'
+  implementation('us.ihmc:jfoenix:17-0.1.1') {
+    exclude group: 'org.openjfx'
+  }
+  implementation 'commons-cli:commons-cli:1.9.0'
+  implementation files('lib/java-cup-11b-runtime.jar')
+  implementation 'org.fxmisc.richtext:richtextfx:0.11.7'
+  testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+  testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 // javafx modules
 javafx {
-  version = '12.0.1'
+  version = '17.0.21'
   modules = ['javafx.base', 'javafx.controls', 'javafx.fxml', 'javafx.graphics']
 }
 
-// Jupiter main class
-mainClassName = "jupiter/jupiter.Jupiter"
+// Patch legacy/non-modular jars on the module path
+extraJavaModuleInfo {
+  failOnMissingModuleInfo = false
+  deriveAutomaticModuleNamesFromFileNames = true
+
+  module('us.ihmc:jfoenix', 'com.jfoenix') {
+    exportAllPackages()
+    requiresTransitive('javafx.base')
+    requiresTransitive('javafx.controls')
+    requiresTransitive('javafx.fxml')
+    requiresTransitive('javafx.graphics')
+    requires('java.logging')
+    requires('java.xml')
+  }
+}
+
+def jupiterJvmArgs = [
+  '--add-exports=javafx.controls/com.sun.javafx.scene.control=com.jfoenix',
+  '--add-exports=javafx.controls/com.sun.javafx.scene.control.behavior=com.jfoenix',
+  '--add-exports=javafx.graphics/com.sun.javafx.scene=com.jfoenix',
+  '--add-exports=javafx.graphics/com.sun.javafx.stage=com.jfoenix',
+  '--add-exports=javafx.base/com.sun.javafx.binding=com.jfoenix',
+  '--add-exports=javafx.base/com.sun.javafx.event=com.jfoenix',
+  '--add-opens=javafx.controls/javafx.scene.control.skin=com.jfoenix',
+  '--add-opens=java.base/java.lang.reflect=com.jfoenix'
+]
+
+// Jupiter application configuration
+application {
+  mainModule = 'jupiter'
+  mainClass = 'jupiter.Jupiter'
+  applicationDefaultJvmArgs = jupiterJvmArgs
+}
+
+def platformNames = [
+  'mac-aarch64'  : 'mac-aarch64',
+  'mac'          : 'mac-x64',
+  'linux-aarch64': 'linux-aarch64',
+  'linux'        : 'linux-x64',
+  'win'          : 'win-x64'
+]
 
 // jlink configuration
 jlink {
-  imageZip = project.file("${buildDir}/distributions/Jupiter-${version}-${javafx.platform.classifier}.zip")
+  def fxClassifier = javafx.platform.classifier
+  def distPlatform = platformNames.getOrDefault(fxClassifier, fxClassifier)
+  imageZip = layout.buildDirectory.file("distributions/Jupiter-${version}-${distPlatform}.zip")
   options = ['--strip-debug', '--compress', '2', '--no-header-files', '--no-man-pages']
   launcher {
     name = 'jupiter'
-    jvmArgs = [
-      '--add-exports',
-      'javafx.controls/com.sun.javafx.scene.control=com.jfoenix',
-      '--add-exports',
-      'javafx.controls/com.sun.javafx.scene.control.behavior=com.jfoenix',
-      '--add-exports',
-      'javafx.graphics/com.sun.javafx.scene=com.jfoenix',
-      '--add-exports',
-      'javafx.base/com.sun.javafx.event=com.jfoenix'
-    ]
-    windowsScriptTemplate = file('gradle/jlink/jupiter.bat')
+    jvmArgs = jupiterJvmArgs
   }
   addExtraDependencies('javafx')
 }
@@ -68,10 +114,10 @@ test {
 // jacoco configuration
 jacocoTestReport {
   reports {
-    xml.enabled true
+    xml.required = true
   }
   afterEvaluate {
-    classDirectories.from = files(classDirectories.files.collect {
+    classDirectories.setFrom(files(classDirectories.files.collect {
       fileTree(
         dir: it,
         exclude: [
@@ -83,33 +129,38 @@ jacocoTestReport {
           'jupiter/asm/Token.class',
           'jupiter/asm/Parser$CUP$Parser$actions.class'
         ])
-    })
+    }))
   }
 }
 
 // spotless configuration
 spotless {
   java {
+    targetExclude 'src/main/java/jupiter/asm/Lexer.java',
+                  'src/main/java/jupiter/asm/Parser.java',
+                  'src/main/java/jupiter/asm/Token.java',
+                  'src/main/java/jupiter/gui/highlighting/Lexer.java'
     licenseHeaderFile 'gradle/spotless/HEADER'
     importOrder 'java', 'javafx', 'com', 'org', 'jupiter'
     removeUnusedImports()
     trimTrailingWhitespace()
-    indentWithSpaces(2)
+    leadingTabsToSpaces(2)
     endWithNewline()
   }
 }
 
 // code coverage task
-task codecov {
-  dependsOn build, jacocoTestReport
-  description "Calls build and then jacocoTestReport"
+tasks.register('codecov') {
+  dependsOn 'build', 'jacocoTestReport'
+  description = 'Calls build and then jacocoTestReport'
 }
 
 // custom fat jar for development
-task devJar(type: Jar) {
-  baseName = 'Jupiter-dev'
+tasks.register('devJar', Jar) {
+  archiveBaseName = 'Jupiter-dev'
+  duplicatesStrategy = DuplicatesStrategy.EXCLUDE
   manifest {
-    attributes (
+    attributes(
       'Main-Class': 'jupiter.Jupiter',
       'Implementation-Title': 'Jupiter',
       'Implementation-Version': version
@@ -125,16 +176,11 @@ task devJar(type: Jar) {
 }
 
 // launch Jupiter GUI application
-task launch(type: JavaExec) {
-  group = "Execution"
-  description = "Run Jupiter GUI mode"
+tasks.register('launch', JavaExec) {
+  group = 'Execution'
+  description = 'Run Jupiter GUI mode'
   classpath = sourceSets.main.runtimeClasspath
-  main = "jupiter.Jupiter"
+  mainModule = 'jupiter'
+  mainClass = 'jupiter.Jupiter'
+  jvmArgs = jupiterJvmArgs
 }
-
-// java source and target compatibility
-sourceCompatibility = 11
-targetCompatibility = 11
-
-// compile java source code in UTF-8
-compileJava.options.encoding = 'UTF-8'
