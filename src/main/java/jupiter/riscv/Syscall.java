@@ -195,7 +195,7 @@ public final class Syscall {
    */
   private static void printFloat(State state) {
     Globals.PRINT = true;
-    float num = state.fregfile().getRegister("fa0");
+    float num = state.fregfile().getRegisterFloat("fa0");
     IO.stdout().print(Float.toString(num));
   }
 
